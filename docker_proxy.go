@@ -117,11 +117,19 @@ func (s *DockerProxyServer) handleEvents(c *fiber.Ctx) error {
 
 	eventsCh, errCh := s.upstream.Events(context.Background(), events.ListOptions{Filters: fa})
 
+	// Get context done channel before entering the stream writer goroutine
+	// to prevent nil pointer dereference when the context is closed.
+	ctx := c.Context()
+	if ctx == nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "context is nil"})
+	}
+	done := ctx.Done()
+
 	c.Status(fiber.StatusOK).Context().SetBodyStreamWriter(fasthttp.StreamWriter(func(w *bufio.Writer) {
 		encoder := json.NewEncoder(w)
 		for {
 			select {
-			case <-c.Context().Done():
+			case <-done:
 				return
 
 			case event := <-eventsCh:
